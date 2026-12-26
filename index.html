@@ -192,6 +192,7 @@
   var main = document.getElementById("main");
   var open = null;          // the book being read: { id, book }
   var listed = false;       // whether the chapter list is showing
+  var shown = "";           // the list of books as last put on the shelf
 
   // Everything is built out of elements and text. Nothing a book says is ever
   // read as markup, whatever is written in it.
@@ -241,6 +242,7 @@
       top.append(el("span", "name", "p1z"), el("span", "dim", "@"), link("https://p1z.sh/", "p1z.sh", "word"),
         el("span", "dim", ":~$ "), "ls books");
       var books = (list && list.books) || [];
+      shown = JSON.stringify(books);
       if (!books.length) {
         show([top, el("p", "dim", "no books yet.")], false);
         return;
@@ -374,6 +376,37 @@
     if (next === to.chapter || next < 1 || next > total) return;
     location.hash = "#" + encodeURIComponent(open.id) + "/" + next;
   });
+
+  // ---------- staying up to date ----------
+
+  // A page left open would otherwise show the book as it was when it was
+  // opened. Every so often, and whenever the page is come back to, it asks
+  // whether anything has been published since, and if so shows the new text
+  // where the reader is, without them having to reload.
+  function fresh() {
+    if (document.hidden) return;
+    get("books.json").then(function (list) {
+      var books = (list && list.books) || [];
+      if (!open) {
+        if (location.hash.length <= 1 && JSON.stringify(books) !== shown) shelf();
+        return;
+      }
+      var id = open.id;
+      var entry = null;
+      books.forEach(function (book) { if (book.id === id) entry = book; });
+      if (!entry || !entry.updated || entry.updated === open.book.updated) return;
+      get("books/" + encodeURIComponent(id) + ".json").then(function (book) {
+        if (!open || open.id !== id || route().id !== id) return;
+        var down = window.scrollY;
+        open.book = book;
+        page(route().chapter);
+        window.scrollTo(0, down);
+      }).catch(function () {});
+    }).catch(function () {});
+  }
+  setInterval(fresh, 20000);
+  document.addEventListener("visibilitychange", fresh);
+  window.addEventListener("focus", fresh);
 
   window.addEventListener("hashchange", go);
   go();
